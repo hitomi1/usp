@@ -1,0 +1,503 @@
+# ============================================================================
+#  Jogo "Montagem de Trem" - Assembly RISC-V (RARS)
+#  SSC0902 - Organizacao e Arquitetura de Computadores
+#  Universidade de Sao Paulo - ICMC
+#
+#  Estrutura de cada vagao (no da lista ligada):
+#    Offset 0: ID do vagao       (4 bytes, inteiro)
+#    Offset 4: Tipo do vagao     (4 bytes, codigo inteiro)
+#    Offset 8: Ponteiro proximo  (4 bytes, endereco)
+#  Total por no: 12 bytes
+#
+#  Codigos de tipo:
+#    0 = Locomotiva
+#    1 = Carga
+#    2 = Passageiro
+#    3 = Combustivel
+# ============================================================================
+
+# -------------------------------- Dados ------------------------------------
+.data
+
+# Locomotiva inicial (ID=0, Tipo=0, Proximo=0/null)
+locomotiva:     .word 0, 0, 0
+
+# Ponteiro para a cabeca da lista (sempre a locomotiva)
+cabeca_lista:	.word locomotiva
+
+# Contador de IDs (proximo ID a ser atribuido)
+proximo_id:     .word 1
+
+# --- Mensagens do jogo ---
+msg_boas_vindas:
+    .string "\n========================================\n   Bem-vindo ao Montagem de Trem!\n========================================\nVoce controla um trem e pode adicionar\nou remover vagoes ao longo do jogo.\nA locomotiva ja esta acoplada. Boa viagem!\n\n"
+
+msg_menu:
+    .string "\n--- MENU ---\n1 - Adicionar vagao no inicio\n2 - Adicionar vagao no final\n3 - Remover vagao por ID\n4 - Listar trem\n5 - Buscar vagao\n6 - Sair\nEscolha uma opcao: "
+
+msg_tipo_vagao:
+    .string "Escolha o tipo do vagao:\n  1 - Carga\n  2 - Passageiro\n  3 - Combustivel\nTipo: "
+
+msg_digite_id:
+    .string "Digite o ID do vagao: "
+
+msg_vagao_adicionado:
+    .string "Vagao adicionado com sucesso! ID = "
+
+msg_vagao_removido:
+    .string "Vagao removido com sucesso!\n"
+
+msg_nao_encontrado:
+    .string "Vagao nao encontrado.\n"
+
+msg_remover_locomotiva:
+    .string "Erro: nao e permitido remover a locomotiva!\n"
+
+msg_trem_vazio:
+    .string "O trem possui apenas a locomotiva.\n"
+
+msg_listando:
+    .string "\n=== Composicao do Trem ===\n"
+
+msg_separador:
+    .string "<->"
+
+msg_id_label:
+    .string "[ID: "
+
+msg_tipo_label:
+    .string " | Tipo: "
+
+msg_fecha_colchete:
+    .string "]\n"
+
+msg_fim_lista:
+    .string "[FIM]\n"
+
+msg_encontrado:
+    .string "Vagao encontrado!\n"
+
+msg_saida:
+    .string "\nAte a proxima!\n"
+
+msg_opcao_invalida:
+    .string "Opcao invalida. Tente novamente.\n"
+
+msg_tipo_invalido:
+    .string "Tipo invalido. Retornando ao menu.\n"
+
+msg_nova_linha:
+    .string "\n"
+
+# Nomes dos tipos de vagao
+tipo_locomotiva:  .string "Locomotiva"
+tipo_carga:       .string "Carga"
+tipo_passageiro:  .string "Passageiro"
+tipo_combustivel: .string "Combustivel"
+tipo_desconhecido:.string "Desconhecido"
+
+
+# -------------------------------- Codigo -----------------------------------
+.text
+.globl main
+
+# ============================================================================
+#  main - Ponto de entrada do programa
+# ============================================================================
+main:
+    # Exibir mensagem de boas-vindas
+    la   a0, msg_boas_vindas
+    li   a7, 4                      # syscall print_string
+    ecall
+
+loop_menu:
+    # Exibir menu
+    la   a0, msg_menu
+    li   a7, 4
+    ecall
+
+    # Ler opcao do jogador
+    li   a7, 5                      # syscall read_int
+    ecall
+    mv   t0, a0                     # t0 = opcao escolhida
+
+    # Desviar conforme a opcao
+    li   t1, 1
+    beq  t0, t1, opcao_adicionar_inicio
+
+    li   t1, 2
+    beq  t0, t1, opcao_adicionar_final
+
+    li   t1, 3
+    beq  t0, t1, opcao_remover
+
+    li   t1, 4
+    beq  t0, t1, opcao_listar
+
+    li   t1, 5
+    beq  t0, t1, opcao_buscar
+
+    li   t1, 6
+    beq  t0, t1, opcao_sair
+
+    # Opcao invalida
+    la   a0, msg_opcao_invalida
+    li   a7, 4
+    ecall
+    j    loop_menu
+
+
+# ============================================================================
+#  opcao_adicionar_inicio - Adiciona vagao logo apos a locomotiva
+# ============================================================================
+opcao_adicionar_inicio:
+    jal  ra, ler_tipo_vagao         # a0 = tipo escolhido
+    mv   s1, a0                     # s1 = tipo do vagao
+
+    jal  ra, criar_vagao            # a0 = endereco do novo no (com ID e tipo)
+
+    mv   t0, a0                     # t0 = novo vagao
+
+    # Inserir apos a locomotiva:
+    #   novo->proximo = locomotiva->proximo
+    #   locomotiva->proximo = novo
+    la   t1, cabeca_lista
+    lw   t1, 0(t1)                  # t1 = endereco da locomotiva
+
+    lw   t2, 8(t1)                  # t2 = locomotiva->proximo
+    sw   t2, 8(t0)                  # novo->proximo = locomotiva->proximo
+    sw   t0, 8(t1)                  # locomotiva->proximo = novo
+
+    # Mensagem de sucesso
+    la   a0, msg_vagao_adicionado
+    li   a7, 4
+    ecall
+    lw   a0, 0(t0)                  # imprimir ID do novo vagao
+    li   a7, 1                      # syscall print_int
+    ecall
+    la   a0, msg_nova_linha
+    li   a7, 4
+    ecall
+
+    j    loop_menu
+
+
+# ============================================================================
+#  opcao_adicionar_final - Adiciona vagao no final da lista
+# ============================================================================
+opcao_adicionar_final:
+    jal  ra, ler_tipo_vagao         # a0 = tipo escolhido
+    mv   s1, a0                     # s1 = tipo
+
+    jal  ra, criar_vagao            # a0 = endereco do novo no
+
+    mv   t0, a0                     # t0 = novo vagao
+
+    # Percorrer ate o ultimo no
+    la   t1, cabeca_lista
+    lw   t1, 0(t1)                  # t1 = cabeca (locomotiva)
+
+percorrer_final:
+    lw   t2, 8(t1)                  # t2 = atual->proximo
+    beqz t2, encontrou_final        # se proximo == null, achamos o ultimo
+    mv   t1, t2                     # avancar para o proximo
+    j    percorrer_final
+
+encontrou_final:
+    sw   t0, 8(t1)                  # ultimo->proximo = novo vagao
+    sw   zero, 8(t0)               # novo->proximo = null
+
+    # Mensagem de sucesso
+    la   a0, msg_vagao_adicionado
+    li   a7, 4
+    ecall
+    lw   a0, 0(t0)                  # imprimir ID
+    li   a7, 1
+    ecall
+    la   a0, msg_nova_linha
+    li   a7, 4
+    ecall
+
+    j    loop_menu
+
+
+# ============================================================================
+#  opcao_remover - Remove vagao por ID
+# ============================================================================
+opcao_remover:
+    # Ler ID do vagao a remover
+    la   a0, msg_digite_id
+    li   a7, 4
+    ecall
+    li   a7, 5                      # syscall read_int
+    ecall
+    mv   t0, a0                     # t0 = ID a remover
+
+    # Verificar se e a locomotiva (ID 0)
+    la   t1, cabeca_lista
+    lw   t1, 0(t1)                  # t1 = locomotiva
+    lw   t2, 0(t1)                  # t2 = ID da locomotiva
+    beq  t0, t2, erro_remover_locomotiva
+
+    # Percorrer a lista: t1 = anterior, t3 = atual
+    la   t1, cabeca_lista
+    lw   t1, 0(t1)                  # t1 = locomotiva (anterior)
+
+loop_remover:
+    lw   t3, 8(t1)                  # t3 = anterior->proximo (atual)
+    beqz t3, vagao_nao_encontrado   # se null, nao encontrou
+
+    lw   t4, 0(t3)                  # t4 = atual->ID
+    beq  t4, t0, remover_vagao      # se ID == buscado, remover
+
+    mv   t1, t3                     # anterior = atual
+    j    loop_remover
+
+remover_vagao:
+    # Ajustar ponteiros: anterior->proximo = atual->proximo
+    lw   t5, 8(t3)                  # t5 = atual->proximo
+    sw   t5, 8(t1)                  # anterior->proximo = atual->proximo
+
+    # Mensagem de sucesso
+    la   a0, msg_vagao_removido
+    li   a7, 4
+    ecall
+    j    loop_menu
+
+erro_remover_locomotiva:
+    la   a0, msg_remover_locomotiva
+    li   a7, 4
+    ecall
+    j    loop_menu
+
+vagao_nao_encontrado:
+    la   a0, msg_nao_encontrado
+    li   a7, 4
+    ecall
+    j    loop_menu
+
+
+# ============================================================================
+#  opcao_listar - Lista toda a composicao do trem
+# ============================================================================
+opcao_listar:
+    la   a0, msg_listando
+    li   a7, 4
+    ecall
+
+    la   t0, cabeca_lista
+    lw   t0, 0(t0)                  # t0 = cabeca (locomotiva)
+
+loop_listar:
+    beqz t0, fim_listar             # se null, fim da lista
+
+    # Imprimir "  [ID: "
+    la   a0, msg_id_label
+    li   a7, 4
+    ecall
+
+    # Imprimir ID
+    lw   a0, 0(t0)
+    li   a7, 1
+    ecall
+
+    # Imprimir " | Tipo: "
+    la   a0, msg_tipo_label
+    li   a7, 4
+    ecall
+
+    # Imprimir nome do tipo
+    lw   a1, 4(t0)                  # a1 = codigo do tipo
+    mv   s0, t0                     # salvar t0 (ponteiro atual)
+    jal  ra, imprimir_nome_tipo
+
+    # Imprimir "]\n"
+    la   a0, msg_fecha_colchete
+    li   a7, 4
+    ecall
+
+    mv   t0, s0                     # restaurar ponteiro atual
+
+    # Verificar se ha proximo vagao para imprimir separador
+    lw   t1, 8(t0)                  # t1 = proximo
+    beqz t1, pular_separador
+
+    la   a0, msg_separador
+    li   a7, 4
+    ecall
+
+pular_separador:
+    lw   t0, 8(t0)                  # avancar para proximo
+    j    loop_listar
+
+fim_listar:
+    la   a0, msg_fim_lista
+    li   a7, 4
+    ecall
+    j    loop_menu
+
+
+# ============================================================================
+#  opcao_buscar - Busca vagao por ID
+# ============================================================================
+opcao_buscar:
+    # Ler ID
+    la   a0, msg_digite_id
+    li   a7, 4
+    ecall
+    li   a7, 5
+    ecall
+    mv   t0, a0                     # t0 = ID buscado
+
+    # Percorrer a lista
+    la   t1, cabeca_lista
+    lw   t1, 0(t1)                  # t1 = cabeca
+
+loop_buscar:
+    beqz t1, busca_nao_encontrada   # se null, nao encontrou
+
+    lw   t2, 0(t1)                  # t2 = ID do no atual
+    beq  t2, t0, busca_encontrada   # se igual, encontrou
+
+    lw   t1, 8(t1)                  # avancar
+    j    loop_buscar
+
+busca_encontrada:
+    la   a0, msg_encontrado
+    li   a7, 4
+    ecall
+
+    # Mostrar detalhes do vagao encontrado
+    la   a0, msg_id_label
+    li   a7, 4
+    ecall
+
+    lw   a0, 0(t1)                  # ID
+    li   a7, 1
+    ecall
+
+    la   a0, msg_tipo_label
+    li   a7, 4
+    ecall
+
+    lw   a1, 4(t1)                  # tipo
+    mv   s0, t1
+    jal  ra, imprimir_nome_tipo
+
+    la   a0, msg_fecha_colchete
+    li   a7, 4
+    ecall
+
+    j    loop_menu
+
+busca_nao_encontrada:
+    la   a0, msg_nao_encontrado
+    li   a7, 4
+    ecall
+    j    loop_menu
+
+
+# ============================================================================
+#  opcao_sair - Encerra o jogo
+# ============================================================================
+opcao_sair:
+    la   a0, msg_saida
+    li   a7, 4
+    ecall
+    li   a7, 10                     # syscall exit
+    ecall
+
+
+# ============================================================================
+#  criar_vagao - Aloca e inicializa um novo vagao
+#    Entrada: s1 = tipo do vagao
+#    Saida:   a0 = endereco do novo no alocado
+# ============================================================================
+criar_vagao:
+    # Alocar 12 bytes na heap (sbrk)
+    li   a0, 12
+    li   a7, 9                      # syscall sbrk
+    ecall
+    # a0 = endereco alocado
+
+    # Atribuir ID automatico
+    la   t6, proximo_id
+    lw   t5, 0(t6)                  # t5 = proximo ID
+    sw   t5, 0(a0)                  # vagao->ID = proximo_id
+
+    # Incrementar proximo_id
+    addi t5, t5, 1
+    sw   t5, 0(t6)
+
+    # Definir tipo
+    sw   s1, 4(a0)                  # vagao->tipo = s1
+
+    # Proximo = null
+    sw   zero, 8(a0)                # vagao->proximo = 0
+
+    ret
+
+
+# ============================================================================
+#  ler_tipo_vagao - Le o tipo de vagao escolhido pelo jogador
+#    Saida: a0 = codigo do tipo (1, 2 ou 3)
+# ============================================================================
+ler_tipo_vagao:
+    la   a0, msg_tipo_vagao
+    li   a7, 4
+    ecall
+
+    li   a7, 5                      # read_int
+    ecall
+    mv   t0, a0                     # t0 = tipo lido
+
+    # Validar: deve ser 1, 2 ou 3
+    li   t1, 1
+    blt  t0, t1, tipo_invalido
+    li   t1, 3
+    bgt  t0, t1, tipo_invalido
+
+    mv   a0, t0                     # retornar tipo valido
+    ret
+
+tipo_invalido:
+    la   a0, msg_tipo_invalido
+    li   a7, 4
+    ecall
+    j loop_menu
+
+
+# ============================================================================
+#  imprimir_nome_tipo - Imprime o nome do tipo de vagao
+#    Entrada: a1 = codigo do tipo
+# ============================================================================
+imprimir_nome_tipo:
+    li   t0, 0
+    beq  a1, t0, print_locomotiva
+    li   t0, 1
+    beq  a1, t0, print_carga
+    li   t0, 2
+    beq  a1, t0, print_passageiro
+    li   t0, 3
+    beq  a1, t0, print_combustivel
+    j    print_desconhecido
+
+print_locomotiva:
+    la   a0, tipo_locomotiva
+    j    print_tipo_fim
+print_carga:
+    la   a0, tipo_carga
+    j    print_tipo_fim
+print_passageiro:
+    la   a0, tipo_passageiro
+    j    print_tipo_fim
+print_combustivel:
+    la   a0, tipo_combustivel
+    j    print_tipo_fim
+print_desconhecido:
+    la   a0, tipo_desconhecido
+
+print_tipo_fim:
+    li   a7, 4
+    ecall
+    ret
